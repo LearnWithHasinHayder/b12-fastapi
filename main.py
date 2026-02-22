@@ -1,77 +1,84 @@
-from fastapi import FastAPI
-from pydantic import BaseModel
+from fastapi import FastAPI, HTTPException
+from sqlmodel import SQLModel, Field, create_engine, Session, select
 
 app = FastAPI()
 
-class TodoItem(BaseModel):
+
+class Todo(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
     title: str
     completed: bool = False
 
-todos = [
-    {"id": 1, "title": "Buy groceries", "completed": False},
-    {"id": 2, "title": "Read a book", "completed": True},
-    {"id": 3, "title": "Go for a run", "completed": False},
-]
+
+engine = create_engine("sqlite:///database.db")
+
+SQLModel.metadata.create_all(engine)
 
 
 @app.get("/")
-def index():
-    return {"message": "Welcome to FastAPI!!!"}
-
-
-@app.post("/todos")
-def create(todo:TodoItem):
-    # todo['id'] = len(todos)+1
-    new_todo = {"id": len(todos) + 1, "title": todo.title, "completed": todo.completed}
-    todos.append(new_todo)
-    return {"message": "Todo created", "todo": new_todo}
+def home():
+    return {"message": "Welcome to FastAPI DB class"}
 
 
 @app.get("/todos")
 def index():
-    return todos
+    with Session(engine) as session:
+        # todos = session.exec(select(Todo).where(Todo.completed == False)).all()
+        todos = session.exec(select(Todo)).all()
+        return todos
 
 
-@app.get("/todo/{id}")
-def show(id:int):
-    for todo in todos:
-        if todo["id"] == id:
-            return todo
-    return {"message": "Not Found"}
-
-# @app.post("/todos")
-# def create(todo:dict):
-#     todo['id'] = len(todos)+1
-#     todos.append(todo)
-#     return {"message": "Todo created", "todo": todo}
-
-@app.delete("/todo/{id}")
-def delete(id:int):
-    for index, todo in enumerate(todos):
-        if todo["id"] == id:
-            todos.pop(index)
-            return {"message": "Todo Deleted"}
-    return {"message": "Not Found"}
+@app.post("/todos")
+def create(todo: Todo):
+    with Session(engine) as session:
+        session.add(todo)
+        session.commit()
+        session.refresh(todo)
+        return todo
 
 
-# @app.get("/")
-# def home():
-#     return {"message":"Hello! Welcome to FastAPI"}
-
-# @app.get("/email")
-# def email():
-#     """This endpoint is used to send emails!"""
-#     return {"message":"Sending Email!!!!!"}
-
-# @app.get('/articles')
-# def list_articles(page=1,per_page=10):
-#     return {"message":f"Showing all Articles  Page = {page}, Per Page = {per_page}"}
-
-# @app.get('/articles/{article_id}')
-# def get_article(article_id: int):
-#     return {"message":article_id}
+@app.get("/todo/{todo_id}")
+def single_todo(todo_id: int):
+    with Session(engine) as session:
+        todo = session.exec(select(Todo).where(Todo.id == todo_id)).first()
+        if not todo:
+            raise HTTPException(status_code=404,detail="Record Not Found")
+        return todo
 
 
-# @app.post('/articles')
-# def articles(article:dict):
-#     return {"message":f"Creating Article, Title = {article['title']}"}
+@app.delete("/todo/{todo_id}")
+def delete_todo(todo_id: int):
+    with Session(engine) as session:
+        todo = session.exec(select(Todo).where(Todo.id == todo_id)).first()
+        if todo:   
+            session.delete(todo)
+            session.commit()
+            return {"message":"Record Deleted"}
+        raise HTTPException(status_code=404,detail="Record Not Found")
+    
+@app.put("/todo/{todo_id}")
+def update_todo(todo_id:int, todo:Todo):
+    with Session(engine) as session:
+        existing_todo = session.exec(select(Todo).where(Todo.id == todo_id)).first()
+        if existing_todo:
+            existing_todo.title = todo.title
+            existing_todo.completed = todo.completed
+            session.commit()
+            session.refresh(existing_todo)
+            return existing_todo
+        raise HTTPException(status_code=404,detail="Record Not Found")
+    
+
+@app.patch("/todo/{todo_id}")
+def update_todo(todo_id:int, todo:Todo):
+    with Session(engine) as session:
+        existing_todo = session.exec(select(Todo).where(Todo.id == todo_id)).first()
+        if existing_todo:
+            if todo.title is not None:
+                existing_todo.title = todo.title
+            if todo.completed is not None:
+                existing_todo.completed = todo.completed
+            session.commit()
+            session.refresh(existing_todo)
+            return existing_todo
+        raise HTTPException(status_code=404,detail="Record Not Found")
