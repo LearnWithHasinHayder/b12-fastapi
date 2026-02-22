@@ -1,0 +1,11 @@
+[project]
+name = "fastapi-intro"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi[standard]>=0.129.1",
+    "pydantic>=2.12.5",
+    "uvicorn>=0.41.0",
+]
