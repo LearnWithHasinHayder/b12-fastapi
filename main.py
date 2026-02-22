@@ -1,84 +1,163 @@
-from fastapi import FastAPI, HTTPException
-from sqlmodel import SQLModel, Field, create_engine, Session, select
+from fastapi import FastAPI
+from sqlmodel import SQLModel, Field, Relationship, create_engine, Session, select
+from sqlalchemy.orm import selectinload
 
 app = FastAPI()
 
 
-class Todo(SQLModel, table=True):
+# -------------------------
+# Models
+# -------------------------
+
+class Author(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+
+    # One author has many books
+    books: list["Book"] = Relationship(back_populates="author")
+
+
+class Book(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     title: str
-    completed: bool = False
 
+    # Foreign key connects book → author
+    author_id: int = Field(foreign_key="author.id")
+
+    # Relationship allows access to author object
+    author: Author | None = Relationship(back_populates="books")
+
+
+# -------------------------
+# Database setup
+# -------------------------
 
 engine = create_engine("sqlite:///database.db")
 
 SQLModel.metadata.create_all(engine)
 
 
-@app.get("/")
-def home():
-    return {"message": "Welcome to FastAPI DB class"}
+# -------------------------
+# Create Author
+# -------------------------
 
+@app.post("/authors")
+# def create_author(name: str):
+def create_author(author:Author):
 
-@app.get("/todos")
-def index():
     with Session(engine) as session:
-        # todos = session.exec(select(Todo).where(Todo.completed == False)).all()
-        todos = session.exec(select(Todo)).all()
-        return todos
 
+        # author = Author(name=name)
 
-@app.post("/todos")
-def create(todo: Todo):
-    with Session(engine) as session:
-        session.add(todo)
+        session.add(author)
         session.commit()
-        session.refresh(todo)
-        return todo
+        session.refresh(author)
+
+        return author
 
 
-@app.get("/todo/{todo_id}")
-def single_todo(todo_id: int):
+# -------------------------
+# Create Book
+# -------------------------
+
+@app.post("/books")
+# def create_book(title: str, author_id: int):
+def create_book(book:Book):
+
     with Session(engine) as session:
-        todo = session.exec(select(Todo).where(Todo.id == todo_id)).first()
-        if not todo:
-            raise HTTPException(status_code=404,detail="Record Not Found")
-        return todo
+
+        # book = Book(
+        #     title=title,
+        #     author_id=author_id
+        # )
+
+        session.add(book)
+        session.commit()
+        session.refresh(book)
+
+        return book
 
 
-@app.delete("/todo/{todo_id}")
-def delete_todo(todo_id: int):
+# -------------------------
+# Get All Authors
+# -------------------------
+
+@app.get("/authors")
+def get_authors():
+
     with Session(engine) as session:
-        todo = session.exec(select(Todo).where(Todo.id == todo_id)).first()
-        if todo:   
-            session.delete(todo)
-            session.commit()
-            return {"message":"Record Deleted"}
-        raise HTTPException(status_code=404,detail="Record Not Found")
+
+        authors = session.exec(select(Author)).all()
+        # authors = session.exec(select(Author).options(selectinload(Author.books))).all()
+
+        return authors
+
+
+# -------------------------
+# Get One Author with Books
+# -------------------------
+
+@app.get("/authors/{author_id}")
+def get_author(author_id: int):
+
+    with Session(engine) as session:
+
+        author = session.exec(
+            select(Author).where(Author.id == author_id)
+        ).first()
+
+        return author
+
+
+# -------------------------
+# Get All Books
+# -------------------------
+
+@app.get("/books")
+def get_books():
+
+    with Session(engine) as session:
+
+        books = session.exec(select(Book)).all()
+
+        return books;
     
-@app.put("/todo/{todo_id}")
-def update_todo(todo_id:int, todo:Todo):
-    with Session(engine) as session:
-        existing_todo = session.exec(select(Todo).where(Todo.id == todo_id)).first()
-        if existing_todo:
-            existing_todo.title = todo.title
-            existing_todo.completed = todo.completed
-            session.commit()
-            session.refresh(existing_todo)
-            return existing_todo
-        raise HTTPException(status_code=404,detail="Record Not Found")
-    
+# -------------------------
+# Get Single Book
+# -------------------------
 
-@app.patch("/todo/{todo_id}")
-def update_todo(todo_id:int, todo:Todo):
+@app.get("/books/{book_id}")
+def get_books(book_id:int):
+
     with Session(engine) as session:
-        existing_todo = session.exec(select(Todo).where(Todo.id == todo_id)).first()
-        if existing_todo:
-            if todo.title is not None:
-                existing_todo.title = todo.title
-            if todo.completed is not None:
-                existing_todo.completed = todo.completed
-            session.commit()
-            session.refresh(existing_todo)
-            return existing_todo
-        raise HTTPException(status_code=404,detail="Record Not Found")
+
+        books = session.exec(select(Book).where(Book.id==book_id)).first()
+
+        return books
+
+
+# -------------------------
+# Get Books of Specific Author
+# -------------------------
+
+@app.get("/authors/{author_id}/books")
+def get_books_by_author(author_id: int):
+
+    with Session(engine) as session:
+
+        books = session.exec(
+            select(Book).where(Book.author_id == author_id)
+        ).all()
+
+        return books
+    
+@app.get("/books/{book_id}/author")
+def get_author_by_book(book_id: int):
+
+    with Session(engine) as session:
+
+        book = session.exec(
+            select(Book).where(Book.id == book_id)
+        ).first()
+
+        return book.author
